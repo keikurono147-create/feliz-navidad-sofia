@@ -411,18 +411,26 @@ cv.addEventListener('pointermove',e=>{cv.style.cursor=hitAt(e)?'pointer':'defaul
 const MB=.5,MOFF=.376,snd=document.getElementById('snd');
 let AC=null,abuf=null,asrc=null,aT0=0,musicOn=false,starting=false,userMuted=false;
 function updSnd(){snd.classList.toggle('off',!musicOn);snd.setAttribute('aria-pressed',musicOn?'true':'false');snd.setAttribute('aria-label',musicOn?'Silenciar música':'Activar música')}
-async function startMusic(){
-  if(musicOn||starting)return;starting=true;
-  try{
+let loading=null;
+function loadAudio(){
+  return loading||(loading=(async()=>{
     AC=AC||new(window.AudioContext||window.webkitAudioContext)();
+    const bin=atob(document.getElementById('aud').textContent.trim()),u=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);abuf=await AC.decodeAudioData(u.buffer)})())}
+function startMusic(){
+  // resume() se pide en cada toque: en celulares solo cuenta al soltar el dedo
+  if(AC&&AC.state==='suspended')AC.resume();
+  return starting||(starting=playMusic().finally(()=>{starting=null}))}
+async function playMusic(){
+  if(musicOn)return;
+  try{
+    await loadAudio();
     if(AC.state==='suspended')await AC.resume();
-    if(!abuf){const bin=atob(document.getElementById('aud').textContent.trim()),u=new Uint8Array(bin.length);
-      for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);abuf=await AC.decodeAudioData(u.buffer)}
     asrc=AC.createBufferSource();asrc.buffer=abuf;asrc.loop=true;
     const g=AC.createGain();g.gain.value=.85;asrc.connect(g);g.connect(AC.destination);
     asrc.start();aT0=AC.currentTime;musicOn=true;
   }catch(e){musicOn=false}
-  starting=false;updSnd()}
+  updSnd()}
 function stopMusic(){if(asrc){try{asrc.stop()}catch(e){}asrc.disconnect();asrc=null}musicOn=false;updSnd()}
 function beatPos(t){
   if(!musicOn||!abuf)return t/MB;
@@ -434,11 +442,13 @@ document.addEventListener('visibilitychange',()=>{if(!AC)return;if(document.hidd
 updSnd();
 const gate=document.getElementById('go');let started=false;
 function begin(){if(started)return;started=true;gate.hidden=true;t0=performance.now();if(reduce)render(14)}
-gate.addEventListener('click',()=>{startMusic();begin()});
+// la animación espera a que la música esté sonando para empezar a la vez
+gate.addEventListener('click',async()=>{gate.textContent='Cargando…';await startMusic();begin()});
+loadAudio().catch(()=>{});
 resize();
 requestAnimationFrame(frame);
 // intento de reproducción automática: casi siempre el navegador exige un toque antes
-try{AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='running'){startMusic();begin()}else gate.hidden=false}catch(e){gate.hidden=false}
+try{AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='running')startMusic().then(begin);else gate.hidden=false}catch(e){gate.hidden=false}
 })();
 </script>
 </body>
